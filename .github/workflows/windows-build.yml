@@ -57,16 +57,19 @@ jobs:
           }
 
           $exports = & $tool.FullName /exports $plugin
+          $exportText = $exports -join "`n"
 
-          if ($exports -notmatch "OfxGetNumberOfPlugins") {
+          Write-Host "Checking OpenFX exports..."
+
+          if ($exportText -notmatch "OfxGetNumberOfPlugins") {
             throw "Missing OfxGetNumberOfPlugins export."
           }
 
-          if ($exports -notmatch "OfxGetPlugin") {
+          if ($exportText -notmatch "OfxGetPlugin") {
             throw "Missing OfxGetPlugin export."
           }
 
-          Write-Host "Both OpenFX exports found."
+          Write-Host "Both OpenFX exports found successfully."
 
       - name: Upload Windows plugin
         uses: actions/upload-artifact@v4
