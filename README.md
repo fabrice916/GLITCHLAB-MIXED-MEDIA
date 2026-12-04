@@ -1,0 +1,2 @@
+# GLITCHLAB-MIXED-MEDIA
+GLITCHLAB MIXED MEDIA — Collage-style DaVinci Resolve OFX plugin
