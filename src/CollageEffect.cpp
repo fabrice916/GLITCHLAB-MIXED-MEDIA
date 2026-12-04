@@ -17,7 +17,13 @@ static OfxStatus loadPlugin()
    gProp = const_cast<OfxPropertySuiteV1*>(static_cast<const OfxPropertySuiteV1*>(host->fetchSuite(host->host, kOfxPropertySuite, 1)));
 
     gEffect = const_cast<OfxImageEffectSuiteV1*>(static_cast<const OfxImageEffectSuiteV1*>(host->fetchSuite(host->host, kOfxImageEffectSuite, 1)));
+gPropertySuite = const_cast<OfxPropertySuiteV1*>(
+    static_cast<const OfxPropertySuiteV1*>(
+        gHost->fetchSuite(gHost->host, kOfxPropertySuite, 1)));
 
+gEffectSuite = const_cast<OfxImageEffectSuiteV1*>(
+    static_cast<const OfxImageEffectSuiteV1*>(
+        gHost->fetchSuite(gHost->host, kOfxImageEffectSuite, 1)));
     if (!gPropertySuite || !gEffectSuite)
         return kOfxStatErrMissingHostFeature;
 
