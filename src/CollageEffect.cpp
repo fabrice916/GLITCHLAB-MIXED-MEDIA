@@ -1,294 +1,339 @@
 
-#include <algorithm>
 #include <cstring>
 #include <cstdint>
 
 #include "ofxImageEffect.h"
 
+// ------------------------------------------------------------
+// Global OpenFX host and suite pointers
+// ------------------------------------------------------------
+
 static OfxHost* gHost = nullptr;
 static OfxPropertySuiteV1* gPropertySuite = nullptr;
 static OfxImageEffectSuiteV1* gEffectSuite = nullptr;
+
+// ------------------------------------------------------------
+// Load OpenFX suites
+// ------------------------------------------------------------
 
 static OfxStatus loadPlugin()
 {
     if (!gHost || !gHost->fetchSuite)
         return kOfxStatErrMissingHostFeature;
 
-   gProp = const_cast<OfxPropertySuiteV1*>(static_cast<const OfxPropertySuiteV1*>(host->fetchSuite(host->host, kOfxPropertySuite, 1)));
+    gPropertySuite = static_cast<OfxPropertySuiteV1*>(
+        const_cast<void*>(
+            gHost->fetchSuite(
+                gHost->host,
+                kOfxPropertySuite,
+                1
+            )
+        )
+    );
 
-    gEffect = const_cast<OfxImageEffectSuiteV1*>(static_cast<const OfxImageEffectSuiteV1*>(host->fetchSuite(host->host, kOfxImageEffectSuite, 1)));
-gPropertySuite = const_cast<OfxPropertySuiteV1*>(
-    static_cast<const OfxPropertySuiteV1*>(
-        gHost->fetchSuite(gHost->host, kOfxPropertySuite, 1)));
+    gEffectSuite = static_cast<OfxImageEffectSuiteV1*>(
+        const_cast<void*>(
+            gHost->fetchSuite(
+                gHost->host,
+                kOfxImageEffectSuite,
+                1
+            )
+        )
+    );
 
-gEffectSuite = const_cast<OfxImageEffectSuiteV1*>(
-    static_cast<const OfxImageEffectSuiteV1*>(
-        gHost->fetchSuite(gHost->host, kOfxImageEffectSuite, 1)));
     if (!gPropertySuite || !gEffectSuite)
         return kOfxStatErrMissingHostFeature;
 
     return kOfxStatOK;
 }
 
+// ------------------------------------------------------------
+// Describe the plugin
+// ------------------------------------------------------------
+
 static OfxStatus describe(OfxImageEffectHandle effect)
 {
     OfxPropertySetHandle props = nullptr;
 
-    if (gEffectSuite->getPropertySet(effect, &props) != kOfxStatOK)
-        return kOfxStatFailed;
+    OfxStatus status = gEffectSuite->getPropertySet(effect, &props);
+
+    if (status != kOfxStatOK)
+        return status;
 
     gPropertySuite->propSetString(
-        props, kOfxPropLabel, 0, "GLITCHLAB MIXED MEDIA");
-
-    gPropertySuite->propSetString(
-        props, kOfxImageEffectPluginPropGrouping, 0, "GLITCHLAB");
+        props, kOfxPropLabel, 0, "GLITCHLAB MIXED MEDIA"
+    );
 
     gPropertySuite->propSetString(
         props, kOfxImageEffectPropSupportedContexts,
-        0, kOfxImageEffectContextFilter);
+        0, kOfxImageEffectContextFilter
+    );
 
     gPropertySuite->propSetString(
         props, kOfxImageEffectPropSupportedPixelDepths,
-        0, kOfxBitDepthByte);
-
-    gPropertySuite->propSetString(
-        props, kOfxImageEffectPropSupportedPixelDepths,
-        1, kOfxBitDepthShort);
-
-    gPropertySuite->propSetString(
-        props, kOfxImageEffectPropSupportedPixelDepths,
-        2, kOfxBitDepthFloat);
+        0, kOfxBitDepthByte
+    );
 
     gPropertySuite->propSetInt(
-        props, kOfxImageEffectPropSupportsTiles, 0, 0);
+        props, kOfxImageEffectPropSupportsTiles, 0, 0
+    );
+
+    gPropertySuite->propSetInt(
+        props, kOfxImageEffectPropSupportsMultiResolution, 0, 0
+    );
+
+    gPropertySuite->propSetInt(
+        props, kOfxImageEffectPropTemporalClipAccess, 0, 0
+    );
 
     return kOfxStatOK;
 }
+
+// ------------------------------------------------------------
+// Describe the filter context and its input clip
+// ------------------------------------------------------------
 
 static OfxStatus describeInContext(OfxImageEffectHandle effect)
 {
     OfxPropertySetHandle clipProps = nullptr;
 
     OfxStatus status = gEffectSuite->clipDefine(
-        effect, kOfxImageEffectSimpleSourceClipName, &clipProps);
+        effect,
+        kOfxImageEffectSimpleSourceClipName,
+        &clipProps
+    );
 
     if (status != kOfxStatOK)
         return status;
 
     gPropertySuite->propSetString(
-        clipProps, kOfxImageEffectPropSupportedComponents,
-        0, kOfxImageComponentRGBA);
-
-    status = gEffectSuite->clipDefine(
-        effect, kOfxImageEffectOutputClipName, &clipProps);
-
-    if (status != kOfxStatOK)
-        return status;
-
-    gPropertySuite->propSetString(
-        clipProps, kOfxImageEffectPropSupportedComponents,
-        0, kOfxImageComponentRGBA);
+        clipProps,
+        kOfxImageEffectPropSupportedComponents,
+        0,
+        kOfxImageComponentRGBA
+    );
 
     return kOfxStatOK;
 }
 
-static int bytesPerComponent(const char* depth)
-{
-    if (!depth)
-        return 0;
-
-    if (std::strcmp(depth, kOfxBitDepthByte) == 0)
-        return 1;
-
-    if (std::strcmp(depth, kOfxBitDepthShort) == 0)
-        return 2;
-
-    if (std::strcmp(depth, kOfxBitDepthFloat) == 0)
-        return 4;
-
-    return 0;
-}
+// ------------------------------------------------------------
+// Render: copy the source image to the output image
+// ------------------------------------------------------------
 
 static OfxStatus render(
     OfxImageEffectHandle effect,
-    OfxPropertySetHandle inArgs)
+    OfxPropertySetHandle inArgs
+)
 {
+    if (!gEffectSuite || !gPropertySuite)
+        return kOfxStatErrMissingHostFeature;
+
     OfxTime time = 0.0;
-    OfxRectI window = {0, 0, 0, 0};
 
-    if (gPropertySuite->propGetDouble(
-        inArgs, kOfxPropTime, 0, &time) != kOfxStatOK)
-        return kOfxStatFailed;
-
-    if (gPropertySuite->propGetIntN(
-        inArgs, kOfxImageEffectPropRenderWindow,
-        4, &window.x1) != kOfxStatOK)
-        return kOfxStatFailed;
+    gPropertySuite->propGetDouble(
+        inArgs, kOfxPropTime, 0, &time
+    );
 
     OfxImageClipHandle sourceClip = nullptr;
     OfxImageClipHandle outputClip = nullptr;
 
-    if (gEffectSuite->clipGetHandle(
-        effect, kOfxImageEffectSimpleSourceClipName,
-        &sourceClip, nullptr) != kOfxStatOK)
-        return kOfxStatFailed;
+    OfxStatus status = gEffectSuite->clipGetHandle(
+        effect,
+        kOfxImageEffectSimpleSourceClipName,
+        &sourceClip,
+        nullptr
+    );
 
-    if (gEffectSuite->clipGetHandle(
-        effect, kOfxImageEffectOutputClipName,
-        &outputClip, nullptr) != kOfxStatOK)
-        return kOfxStatFailed;
+    if (status != kOfxStatOK)
+        return status;
+
+    status = gEffectSuite->clipGetHandle(
+        effect,
+        kOfxImageEffectOutputClipName,
+        &outputClip,
+        nullptr
+    );
+
+    if (status != kOfxStatOK)
+        return status;
 
     OfxPropertySetHandle sourceImage = nullptr;
     OfxPropertySetHandle outputImage = nullptr;
 
-    OfxStatus status = gEffectSuite->clipGetImage(
-        sourceClip, time, nullptr, &sourceImage);
+    status = gEffectSuite->clipGetImage(
+        sourceClip, time, nullptr, &sourceImage
+    );
 
     if (status != kOfxStatOK || !sourceImage)
-        return status == kOfxStatOK ? kOfxStatFailed : status;
+        return kOfxStatFailed;
 
     status = gEffectSuite->clipGetImage(
-        outputClip, time, nullptr, &outputImage);
+        outputClip, time, nullptr, &outputImage
+    );
 
-    if (status != kOfxStatOK || !outputImage) {
+    if (status != kOfxStatOK || !outputImage)
+    {
         gEffectSuite->clipReleaseImage(sourceImage);
-        return status == kOfxStatOK ? kOfxStatFailed : status;
+        return kOfxStatFailed;
     }
-
-    auto releaseImages = [&]() {
-        if (sourceImage)
-            gEffectSuite->clipReleaseImage(sourceImage);
-        if (outputImage)
-            gEffectSuite->clipReleaseImage(outputImage);
-    };
 
     void* sourceData = nullptr;
     void* outputData = nullptr;
 
-    OfxRectI sourceBounds = {0, 0, 0, 0};
-    OfxRectI outputBounds = {0, 0, 0, 0};
+    int sourceBounds[4] = { 0, 0, 0, 0 };
+    int outputBounds[4] = { 0, 0, 0, 0 };
 
     int sourceRowBytes = 0;
     int outputRowBytes = 0;
 
-    char* sourceDepth = nullptr;
-    char* outputDepth = nullptr;
-    char* sourceComponents = nullptr;
-    char* outputComponents = nullptr;
+    gPropertySuite->propGetPointer(
+        sourceImage, kOfxImagePropData, 0, &sourceData
+    );
 
-    bool valid =
-        gPropertySuite->propGetPointer(
-            sourceImage, kOfxImagePropData, 0, &sourceData) == kOfxStatOK &&
-        gPropertySuite->propGetPointer(
-            outputImage, kOfxImagePropData, 0, &outputData) == kOfxStatOK &&
-        gPropertySuite->propGetIntN(
-            sourceImage, kOfxImagePropBounds, 4, &sourceBounds.x1) == kOfxStatOK &&
-        gPropertySuite->propGetIntN(
-            outputImage, kOfxImagePropBounds, 4, &outputBounds.x1) == kOfxStatOK &&
+    gPropertySuite->propGetPointer(
+        outputImage, kOfxImagePropData, 0, &outputData
+    );
+
+    for (int i = 0; i < 4; ++i)
+    {
         gPropertySuite->propGetInt(
-            sourceImage, kOfxImagePropRowBytes, 0, &sourceRowBytes) == kOfxStatOK &&
+            sourceImage, kOfxImagePropBounds, i, &sourceBounds[i]
+        );
+
         gPropertySuite->propGetInt(
-            outputImage, kOfxImagePropRowBytes, 0, &outputRowBytes) == kOfxStatOK &&
-        gPropertySuite->propGetString(
-            sourceImage, kOfxImageEffectPropPixelDepth, 0, &sourceDepth) == kOfxStatOK &&
-        gPropertySuite->propGetString(
-            outputImage, kOfxImageEffectPropPixelDepth, 0, &outputDepth) == kOfxStatOK &&
-        gPropertySuite->propGetString(
-            sourceImage, kOfxImageEffectPropComponents, 0, &sourceComponents) == kOfxStatOK &&
-        gPropertySuite->propGetString(
-            outputImage, kOfxImageEffectPropComponents, 0, &outputComponents) == kOfxStatOK;
-
-    if (!valid || !sourceData || !outputData ||
-        !sourceDepth || !outputDepth ||
-        !sourceComponents || !outputComponents ||
-        std::strcmp(sourceDepth, outputDepth) != 0 ||
-        std::strcmp(sourceComponents, kOfxImageComponentRGBA) != 0 ||
-        std::strcmp(outputComponents, kOfxImageComponentRGBA) != 0) {
-        releaseImages();
-        return kOfxStatErrImageFormat;
+            outputImage, kOfxImagePropBounds, i, &outputBounds[i]
+        );
     }
 
-    const int componentBytes = bytesPerComponent(sourceDepth);
-    const int pixelBytes = componentBytes * 4;
+    gPropertySuite->propGetInt(
+        sourceImage, kOfxImagePropRowBytes, 0, &sourceRowBytes
+    );
 
-    if (componentBytes == 0 ||
-        sourceRowBytes == 0 || outputRowBytes == 0) {
-        releaseImages();
-        return kOfxStatErrImageFormat;
+    gPropertySuite->propGetInt(
+        outputImage, kOfxImagePropRowBytes, 0, &outputRowBytes
+    );
+
+    if (!sourceData || !outputData)
+    {
+        gEffectSuite->clipReleaseImage(sourceImage);
+        gEffectSuite->clipReleaseImage(outputImage);
+        return kOfxStatFailed;
     }
 
-    const int x1 = std::max(
-        window.x1, std::max(sourceBounds.x1, outputBounds.x1));
-    const int y1 = std::max(
-        window.y1, std::max(sourceBounds.y1, outputBounds.y1));
-    const int x2 = std::min(
-        window.x2, std::min(sourceBounds.x2, outputBounds.x2));
-    const int y2 = std::min(
-        window.y2, std::min(sourceBounds.y2, outputBounds.y2));
+    // Calculate the overlapping image region.
 
-    for (int y = y1; y < y2; ++y) {
-        const auto* srcRow =
-            static_cast<const std::uint8_t*>(sourceData) +
-            static_cast<std::ptrdiff_t>(y - sourceBounds.y1) * sourceRowBytes +
-            static_cast<std::ptrdiff_t>(x1 - sourceBounds.x1) * pixelBytes;
+    int x1 = sourceBounds[0] > outputBounds[0]
+        ? sourceBounds[0] : outputBounds[0];
 
-        auto* dstRow =
-            static_cast<std::uint8_t*>(outputData) +
-            static_cast<std::ptrdiff_t>(y - outputBounds.y1) * outputRowBytes +
-            static_cast<std::ptrdiff_t>(x1 - outputBounds.x1) * pixelBytes;
+    int y1 = sourceBounds[1] > outputBounds[1]
+        ? sourceBounds[1] : outputBounds[1];
 
-        const std::size_t bytes =
-            static_cast<std::size_t>(x2 - x1) * pixelBytes;
+    int x2 = sourceBounds[2] < outputBounds[2]
+        ? sourceBounds[2] : outputBounds[2];
 
-        std::memcpy(dstRow, srcRow, bytes);
+    int y2 = sourceBounds[3] < outputBounds[3]
+        ? sourceBounds[3] : outputBounds[3];
+
+    if (x2 > x1 && y2 > y1)
+    {
+        const int bytesPerPixel = 4;
+
+        const int copyBytes = (x2 - x1) * bytesPerPixel;
+
+        for (int y = y1; y < y2; ++y)
+        {
+            const auto* src = static_cast<const std::uint8_t*>(sourceData)
+                + (y - sourceBounds[1]) * sourceRowBytes
+                + (x1 - sourceBounds[0]) * bytesPerPixel;
+
+            auto* dst = static_cast<std::uint8_t*>(outputData)
+                + (y - outputBounds[1]) * outputRowBytes
+                + (x1 - outputBounds[0]) * bytesPerPixel;
+
+            std::memcpy(dst, src, static_cast<std::size_t>(copyBytes));
+        }
     }
 
-    releaseImages();
+    gEffectSuite->clipReleaseImage(sourceImage);
+    gEffectSuite->clipReleaseImage(outputImage);
+
     return kOfxStatOK;
 }
 
-static OfxStatus pluginMain(
+// ------------------------------------------------------------
+// Main OpenFX action dispatcher
+// ------------------------------------------------------------
+
+static OfxStatus mainEntry(
     const char* action,
     const void* handle,
     OfxPropertySetHandle inArgs,
-    OfxPropertySetHandle)
+    OfxPropertySetHandle outArgs
+)
 {
+    (void)outArgs;
+
+    if (!action)
+        return kOfxStatErrValue;
+
     if (std::strcmp(action, kOfxActionLoad) == 0)
         return loadPlugin();
 
-    if (std::strcmp(action, kOfxActionUnload) == 0) {
-        gPropertySuite = nullptr;
-        gEffectSuite = nullptr;
-        gHost = nullptr;
+    if (std::strcmp(action, kOfxActionUnload) == 0)
         return kOfxStatOK;
-    }
 
-    if (std::strcmp(action, kOfxActionDescribe) == 0)
-        return describe((OfxImageEffectHandle)handle);
+    if (std::strcmp(action, kOfxImageEffectActionDescribe) == 0)
+        return describe(
+            static_cast<OfxImageEffectHandle>(
+                const_cast<void*>(handle)
+            )
+        );
 
     if (std::strcmp(action, kOfxImageEffectActionDescribeInContext) == 0)
-        return describeInContext((OfxImageEffectHandle)handle);
+        return describeInContext(
+            static_cast<OfxImageEffectHandle>(
+                const_cast<void*>(handle)
+            )
+        );
 
     if (std::strcmp(action, kOfxImageEffectActionRender) == 0)
-        return render((OfxImageEffectHandle)handle, inArgs);
+        return render(
+            static_cast<OfxImageEffectHandle>(
+                const_cast<void*>(handle)
+            ),
+            inArgs
+        );
 
     return kOfxStatReplyDefault;
 }
+
+// ------------------------------------------------------------
+// Host registration
+// ------------------------------------------------------------
 
 static void setHost(OfxHost* host)
 {
     gHost = host;
 }
 
-static OfxPlugin plugin = {
+// ------------------------------------------------------------
+// Plugin registration
+// ------------------------------------------------------------
+
+static OfxPlugin plugin =
+{
     kOfxImageEffectPluginApi,
     1,
-    "com.glitchlab.mixedmedia.underground",
-    0,
+    "com.glitchlab.mixedmedia",
     1,
+    0,
     setHost,
-    pluginMain
+    mainEntry
 };
+
+// ------------------------------------------------------------
+// Required OpenFX exports
+// ------------------------------------------------------------
 
 OfxExport int OfxGetNumberOfPlugins(void)
 {
@@ -297,5 +342,8 @@ OfxExport int OfxGetNumberOfPlugins(void)
 
 OfxExport OfxPlugin* OfxGetPlugin(int index)
 {
-    return index == 0 ? &plugin : nullptr;
+    if (index == 0)
+        return &plugin;
+
+    return nullptr;
 }
