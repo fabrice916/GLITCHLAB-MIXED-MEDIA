@@ -1,7 +1,25 @@
-GLITCHLAB-MIXED-MEDIA/
-├── README.md
-├── src/
-│   └── CollageEffect.cpp
-└── .github/
-    └── workflows/
-        └── windows-build.yml
+name: GLITCHLAB MIXED MEDIA Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Verify project files
+        shell: pwsh
+        run: |
+          Write-Host "GLITCHLAB MIXED MEDIA"
+          Write-Host "Checking source directory..."
+          if (!(Test-Path "src/CollageEffect.cpp")) {
+            throw "CollageEffect.cpp is missing"
+          }
+          Write-Host "Source file found."
