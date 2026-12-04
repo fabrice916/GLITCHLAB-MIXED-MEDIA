@@ -1,3 +1,4 @@
+
 name: GLITCHLAB MIXED MEDIA Build
 
 on:
@@ -11,15 +12,26 @@ jobs:
     runs-on: windows-2022
 
     steps:
-      - name: Checkout source
+      - name: Checkout GLITCHLAB source
         uses: actions/checkout@v4
 
-      - name: Verify project files
+      - name: Download OpenFX SDK
+        uses: actions/checkout@v4
+        with:
+          repository: AcademySoftwareFoundation/openfx
+          path: openfx
+
+      - name: Verify project and SDK
         shell: pwsh
         run: |
-          Write-Host "GLITCHLAB MIXED MEDIA"
-          Write-Host "Checking source directory..."
+          Write-Host "Checking GLITCHLAB source..."
           if (!(Test-Path "src/CollageEffect.cpp")) {
-            throw "CollageEffect.cpp is missing"
+            throw "Source file missing"
           }
-          Write-Host "Source file found."
+
+          Write-Host "Checking OpenFX SDK..."
+          if (!(Test-Path "openfx/include/ofxCore.h")) {
+            throw "OpenFX SDK header missing"
+          }
+
+          Write-Host "GLITCHLAB source and OpenFX SDK found."
