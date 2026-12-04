@@ -27,14 +27,46 @@ jobs:
       - name: Compile plugin
         run: cmake --build build --config Release --parallel
 
-      - name: Verify plugin bundle
+      - name: Verify plugin bundle and exports
         shell: pwsh
         run: |
           $plugin = "build/GLITCHLAB_MIXED_MEDIA.ofx.bundle/Contents/Win64/GLITCHLAB_MIXED_MEDIA.ofx"
+
           if (!(Test-Path $plugin)) {
             throw "Plugin bundle was not created: $plugin"
           }
-          Write-Host "Plugin bundle created successfully."
+
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+
+          if (!(Test-Path $vswhere)) {
+            throw "Visual Studio Build Tools not found."
+          }
+
+          $vsPath = & $vswhere -latest -products '*' -property installationPath
+
+          if (!$vsPath) {
+            throw "Visual Studio installation not found."
+          }
+
+          $tool = Get-ChildItem "$vsPath\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe |
+            Where-Object { $_.FullName -match "\\Hostx64\\x64\\" } |
+            Select-Object -First 1
+
+          if (!$tool) {
+            throw "dumpbin.exe not found."
+          }
+
+          $exports = & $tool.FullName /exports $plugin
+
+          if ($exports -notmatch "OfxGetNumberOfPlugins") {
+            throw "Missing OfxGetNumberOfPlugins export."
+          }
+
+          if ($exports -notmatch "OfxGetPlugin") {
+            throw "Missing OfxGetPlugin export."
+          }
+
+          Write-Host "Both OpenFX exports found."
 
       - name: Upload Windows plugin
         uses: actions/upload-artifact@v4
