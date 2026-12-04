@@ -1,5 +1,5 @@
 
-name: GLITCHLAB MIXED MEDIA Build
+name: GLITCHLAB MIXED MEDIA Windows Build
 
 on:
   workflow_dispatch:
@@ -15,23 +15,30 @@ jobs:
       - name: Checkout GLITCHLAB source
         uses: actions/checkout@v4
 
-      - name: Download OpenFX SDK
+      - name: Checkout OpenFX SDK
         uses: actions/checkout@v4
         with:
           repository: AcademySoftwareFoundation/openfx
           path: openfx
 
-      - name: Verify project and SDK
+      - name: Configure CMake
+        run: cmake -S . -B build -A x64
+
+      - name: Compile plugin
+        run: cmake --build build --config Release --parallel
+
+      - name: Verify plugin bundle
         shell: pwsh
         run: |
-          Write-Host "Checking GLITCHLAB source..."
-          if (!(Test-Path "src/CollageEffect.cpp")) {
-            throw "Source file missing"
+          $plugin = "build/GLITCHLAB_MIXED_MEDIA.ofx.bundle/Contents/Win64/GLITCHLAB_MIXED_MEDIA.ofx"
+          if (!(Test-Path $plugin)) {
+            throw "Plugin bundle was not created: $plugin"
           }
+          Write-Host "Plugin bundle created successfully."
 
-          Write-Host "Checking OpenFX SDK..."
-          if (!(Test-Path "openfx/include/ofxCore.h")) {
-            throw "OpenFX SDK header missing"
-          }
-
-          Write-Host "GLITCHLAB source and OpenFX SDK found."
+      - name: Upload Windows plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: GLITCHLAB-MIXED-MEDIA-Windows-x64
+          path: build/GLITCHLAB_MIXED_MEDIA.ofx.bundle/
+          if-no-files-found: error
